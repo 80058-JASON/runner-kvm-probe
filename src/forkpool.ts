@@ -58,12 +58,18 @@ export class Forkpool {
 
   /** Boot the template machine from an OCI image and run warm-up commands. */
   async warm(imageRef: string, warmup: string[][] = []): Promise<string> {
+    const stamp = Date.now().toString(36);
+    console.log("warm step: image.oci");
     const image = await this.client.image.oci(imageRef);
-    this.template = await this.client.machine.create({ name: "forkpool-template", from: image });
+    console.log("warm step: machine.create");
+    this.template = await this.client.machine.create({ name: `forkpool-template-${stamp}`, from: image });
+    console.log("warm step: until running", this.template.id);
     await this.client.machine.until(this.template, "running");
-    for (const cmd of warmup) await this.client.machine.exec(this.template, cmd);
+    for (const cmd of warmup) { console.log("warm step: exec", cmd.join(" ")); await this.client.machine.exec(this.template, cmd); }
     // Capture a point: memory + frozen disks. Source keeps running.
-    this.point = await this.client.machine.capture(this.template, { name: "forkpool-ready" }, { wait: true });
+    console.log("warm step: capture wait");
+    this.point = await this.client.machine.capture(this.template, { name: `forkpool-ready-${stamp}` }, { wait: true });
+    console.log("warm step: capture done", this.point?.id);
     return this.template.id;
   }
 

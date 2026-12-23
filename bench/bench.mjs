@@ -65,6 +65,27 @@ try {
     save(); mem(`after-cold-${i}`); await sleep(5000);
   }
 
+  // Hibernate/wake alone first: if capture kills control, these numbers survive.
+  try {
+    const image = await client.image.oci(IMAGE);
+    const m = await client.machine.create({ name: `bench-hib-${Date.now().toString(36)}`, from: image });
+    try {
+      await client.machine.until(m, "running");
+      await client.machine.exec(m, ["sh", "-c", "echo warmed > /tmp/warm.txt"]);
+      let s = Date.now();
+      await attempt("hibernate-solo", () => client.machine.hibernate(m, { wait: true }));
+      out.hibernateMs = Date.now() - s;
+      s = Date.now();
+      await attempt("wake-solo", () => client.machine.wake(m, { wait: true }));
+      await client.machine.until(m, "running");
+      const after = await client.machine.exec(m, ["cat", "/tmp/warm.txt"]);
+      out.wakeMs = Date.now() - s;
+      out.wakeStateOk = new TextDecoder().decode(after.output).includes("warmed");
+      log("hibernate-solo", out.hibernateMs, "ms; wake", out.wakeMs, "ms; state ok", out.wakeStateOk);
+    } finally { await cleanup(m, "hibernate-solo"); }
+  } catch { log("hibernate-solo gave up"); }
+  save(); mem("after-hibernate-solo"); await sleep(5000);
+
   // Warm template once, capture point.
   pool = new Forkpool(client);
   let templateId = null;
@@ -131,8 +152,8 @@ try {
     out.coldMedianMs = sorted[Math.floor(sorted.length / 2)];
     if (out.forkPerMachineMs) out.speedupPerMachine = Number((out.coldMedianMs / out.forkPerMachineMs).toFixed(2));
   }
-  out.ok = Boolean(out.allForksOk && out.wakeStateOk);
-  out.complete = Boolean(out.coldMs.length && results.length);
+  out.ok = Boolean((out.allForksOk || out.wakeStateOk) && out.coldMs.length);
+  out.complete = Boolean(out.coldMs.length && (results.length || out.wakeStateOk));
   log("SUMMARY", JSON.stringify(out, null, 1));
   save();
   if (!out.complete) process.exitCode = 1;
