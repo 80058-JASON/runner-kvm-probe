@@ -90,7 +90,8 @@ jobs:
           import re, sys
           ip, iface, user = sys.argv[1], sys.argv[2], sys.argv[3]
           s = open("cluster.toml").read()
-          s = s.replace("203.0.113.10", ip)
+          # single-node: every TEST-NET placeholder (node/API/ingress) -> runner IP
+          s = re.sub(r"\b(?:192\.0\.2|198\.51\.100|203\.0\.113)\.\d+\b", ip, s)
           s = s.replace("ubuntu@", f"{user}@")
           # ssh target: this runner itself
           s = re.sub(r'(?m)^(\s*ssh\s*=\s*")[^"]*(")', rf'\g<1>{user}@127.0.0.1\g<2>', s)
@@ -98,6 +99,7 @@ jobs:
           s = s.replace("64GiB", "12GiB")
           open("cluster.toml", "w").write(s)
           PY
+          if grep -nE '192\.0\.2\.|198\.51\.100\.|203\.0\.113\.' cluster.toml; then echo 'TEST-NET placeholder left in cluster.toml'; exit 1; fi
           grep -vE '^\s*#' cluster.toml | grep -vE '^\s*$'
           "$BIN" up cluster.toml --dry-run
 
