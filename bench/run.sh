@@ -187,6 +187,9 @@ set -e
 
 echo "===== STEP: real benchmark (cold vs fork-from-point) ====="
 cd "${GITHUB_WORKSPACE:-$PWD}"
+set +e
 node --experimental-strip-types bench/bench.mjs 2>&1 | tee bench.log
-cat bench.json
-set -e
+BENCH_RC=${PIPESTATUS[0]}
+echo "bench rc=$BENCH_RC"
+cat bench.json || echo "no bench.json"
+exit $BENCH_RC
