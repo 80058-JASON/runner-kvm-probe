@@ -1,3 +1,4 @@
+# benchmark-v5 2026-12-23: TEST-NET replace + cat cluster.toml verify
 name: benchmark
 on:
   push:
@@ -85,14 +86,25 @@ jobs:
           import re, sys
           ip, iface, user = sys.argv[1], sys.argv[2], sys.argv[3]
           s = open("cluster.toml").read()
+          print("=== cluster.toml BEFORE replace ===")
+          print(s)
+          # TEST-NET placeholders from the example (203.0.113.0/24 etc.) must all go
           s = s.replace("203.0.113.10", ip)
+          s = s.replace("203.0.113.11", ip)
+          s = s.replace("203.0.113.12", ip)
           s = s.replace("ubuntu@", f"{user}@")
           # ssh target: this runner itself
           s = re.sub(r'(?m)^(\s*ssh\s*=\s*")[^"]*(")', rf'\g<1>{user}@127.0.0.1\g<2>', s)
           s = s.replace('"eth0"', f'"{iface}"')
           s = s.replace("64GiB", "12GiB")
           open("cluster.toml", "w").write(s)
+          print("=== cluster.toml AFTER replace ===")
+          print(s)
+          if "203.0.113" in s:
+              print("ERROR: TEST-NET placeholder still present", file=sys.stderr); sys.exit(1)
           PY
+          echo "--- grep TEST-NET in cluster.toml (must be empty) ---"
+          grep -n "203.0.113" cluster.toml && { echo "ERROR: placeholder remains"; exit 1; } || echo "OK: no TEST-NET placeholder"
           grep -vE '^\s*#' cluster.toml | grep -vE '^\s*$'
           ./virtax-install up cluster.toml --dry-run
 
@@ -100,6 +112,9 @@ jobs:
         run: |
           set -ex
           cd ~/virtax-cluster
+          # allow forwarding in DOCKER-USER chain (preflight warning) before up
+          sudo iptables -I DOCKER-USER -s 10.64.0.0/10 -j ACCEPT || true
+          sudo iptables -I DOCKER-USER -d 10.64.0.0/10 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT || true
           ./virtax-install up cluster.toml || {
             rc=$?
             echo "=== virtax-install up failed (rc=$rc); diagnostics: ==="
