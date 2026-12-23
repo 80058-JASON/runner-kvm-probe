@@ -53,14 +53,22 @@ jobs:
           curl -fsSL -o SHA256SUMS "$BASE/releases/$VERSION/SHA256SUMS"
           cat SHA256SUMS
           ARCHIVE=$(awk '$2 ~ /virtax-install/ && $2 ~ /linux/ && $2 ~ /x86_64/ {print $2; exit}' SHA256SUMS)
-          echo "installer archive: $ARCHIVE"
+          echo "installer: $ARCHIVE"
           test -n "$ARCHIVE"
           curl -fsSL -O "$BASE/releases/$VERSION/$ARCHIVE"
           grep " $ARCHIVE\$" SHA256SUMS | sha256sum -c -
-          tar -xzf "$ARCHIVE"
-          ls -la
-          chmod +x virtax-install || chmod +x ./*/virtax-install
-          find . -name virtax-install -type f
+          file "$ARCHIVE" || true
+          if [ "$ARCHIVE" != "$(basename "$ARCHIVE" .gz)" ] && file "$ARCHIVE" | grep -qi gzip; then
+            gunzip -kf "$ARCHIVE"
+            BIN="${ARCHIVE%.gz}"
+          elif file "$ARCHIVE" | grep -qi gzip; then
+            gunzip -c "$ARCHIVE" > virtax-install
+            BIN=virtax-install
+          else
+            BIN="$ARCHIVE"
+          fi
+          cp "$BIN" virtax-install && chmod +x virtax-install
+          ls -la; ./virtax-install --help | head -20 || true
           curl -fsSL https://storage.googleapis.com/virtax-releases/install-vx.sh | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
@@ -68,8 +76,7 @@ jobs:
         run: |
           set -ex
           cd ~/virtax-cluster
-          BIN=$(find . -name virtax-install -type f | head -1)
-          "$BIN" init --example single-node
+          ./virtax-install init --example single-node
           IFACE=$(ip route show default | awk '{print $5; exit}')
           IP=$(ip -br -4 addr show "$IFACE" | awk '{print $3}' | cut -d/ -f1)
           echo "iface=$IFACE ip=$IP user=$USER"
@@ -87,14 +94,13 @@ jobs:
           open("cluster.toml", "w").write(s)
           PY
           grep -vE '^\s*#' cluster.toml | grep -vE '^\s*$'
-          "$BIN" up cluster.toml --dry-run
+          ./virtax-install up cluster.toml --dry-run
 
       - name: install single-node cluster (virtax-install up)
         run: |
           set -ex
           cd ~/virtax-cluster
-          BIN=$(find . -name virtax-install -type f | head -1)
-          "$BIN" up cluster.toml
+          ./virtax-install up cluster.toml
 
       - name: connect vx + extract operator key (masked)
         run: |
