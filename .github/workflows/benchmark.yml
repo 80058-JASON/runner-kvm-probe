@@ -1,4 +1,4 @@
-# benchmark-v8 2026-12-23: vx machine create timed + bench.mjs in guest
+# benchmark-v9 2026-12-23: vx whoami before create
 name: benchmark
 on:
   push:
@@ -151,6 +151,8 @@ jobs:
         run: |
           set -x
           cd ~/virtax-cluster
+          echo "=== vx whoami ==="
+          vx whoami || true
           echo "=== vx machine create --help ==="
           vx machine create --help || true
           echo "=== timed vx machine create ==="
