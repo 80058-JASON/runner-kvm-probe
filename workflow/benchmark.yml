@@ -1,4 +1,4 @@
-# benchmark-v8 2026-12-23: real vx machine create timed + bench.mjs bench.json artifact
+# benchmark-v9 2026-12-23: vx login via VIRTAX_API+VIRTAX_API_KEY verified whoami
 name: benchmark
 on:
   push:
@@ -153,7 +153,9 @@ jobs:
           IP=$(ip -br -4 addr show "$(ip route show default | awk '{print $5; exit}')" | awk '{print $3}' | cut -d/ -f1)
           echo "VIRTAX_API=$IP" >> "$GITHUB_ENV"
           export VIRTAX_API="$IP" VIRTAX_API_KEY="$KEY"
-          vx node list || vx node list --help
+          echo "VIRTAX_API set: ${VIRTAX_API:+yes} key set: ${VIRTAX_API_KEY:+yes}"
+          vx whoami
+          vx node list
 
       - name: vx help discovery (real command tree)
         run: |
@@ -166,6 +168,8 @@ jobs:
       - name: vx machine create timed (real KVM)
         run: |
           set +e
+          echo "bench env VIRTAX_API=${VIRTAX_API:-UNSET} key=${VIRTAX_API_KEY:+set}"
+          test -n "$VIRTAX_API" && test -n "$VIRTAX_API_KEY" || { echo "vx env missing"; exit 1; }
           cd ~/virtax-cluster
           which jq || sudo apt-get install -y -qq jq
           T0=$(date +%s%3N)
