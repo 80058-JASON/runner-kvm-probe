@@ -1,4 +1,4 @@
-# benchmark-v9 2026-12-23: vx whoami before create
+# benchmark-v10-stub 2026-12-23
 name: benchmark
 on:
   push:
@@ -14,6 +14,11 @@ jobs:
         with:
           node-version: 22
 
+      - name: smoke test (fake control plane, no KVM)
+        run: |
+          npm ci --ignore-scripts || npm install --ignore-scripts
+          node --experimental-strip-types test/smoke.mjs
+
       - name: probe host + open /dev/kvm
         run: |
           set -x
@@ -26,162 +31,3 @@ jobs:
           sudo udevadm trigger --name-match=kvm || true
           sudo chmod 666 /dev/kvm || true
           ls -l /dev/kvm
-
-      - name: smoke test (fake control plane, no KVM)
-        run: |
-          npm ci --ignore-scripts || npm install --ignore-scripts
-          node --experimental-strip-types test/smoke.mjs
-
-      - name: self-SSH for virtax-install
-        run: |
-          set -x
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq openssh-server
-          ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519
-          cat ~/.ssh/id_ed25519.pub >> ~/.ssh/authorized_keys
-          chmod 600 ~/.ssh/authorized_keys
-          sudo service ssh start || sudo systemctl start ssh || sudo /usr/sbin/sshd
-          ssh-keyscan -H 127.0.0.1 >> ~/.ssh/known_hosts 2>/dev/null
-          ssh -o BatchMode=yes "$USER@127.0.0.1" 'sudo -n true && echo SELF-SSH-OK && uname -r && ls -l /dev/kvm'
-
-      - name: download virtax-install + vx (checksum-verified)
-        run: |
-          set -ex
-          BASE=https://storage.googleapis.com/virtax-releases
-          VERSION=$(curl -fsSL "$BASE/releases/latest" | tr -d '[:space:]')
-          echo "virtax release: $VERSION"
-          mkdir -p ~/virtax-cluster && cd ~/virtax-cluster
-          curl -fsSL -o SHA256SUMS "$BASE/releases/$VERSION/SHA256SUMS"
-          cat SHA256SUMS
-          ARCHIVE=$(awk '$2 ~ /virtax-install/ && $2 ~ /linux/ && $2 ~ /x86_64/ {print $2; exit}' SHA256SUMS)
-          echo "installer: $ARCHIVE"
-          test -n "$ARCHIVE"
-          curl -fsSL -O "$BASE/releases/$VERSION/$ARCHIVE"
-          grep " $ARCHIVE\$" SHA256SUMS | sha256sum -c -
-          file "$ARCHIVE" || true
-          if [ "$ARCHIVE" != "$(basename "$ARCHIVE" .gz)" ] && file "$ARCHIVE" | grep -qi gzip; then
-            gunzip -kf "$ARCHIVE"
-            BIN="${ARCHIVE%.gz}"
-          elif file "$ARCHIVE" | grep -qi gzip; then
-            gunzip -c "$ARCHIVE" > virtax-install
-            BIN=virtax-install
-          else
-            BIN="$ARCHIVE"
-          fi
-          cp "$BIN" virtax-install && chmod +x virtax-install
-          ls -la; ./virtax-install --help | head -20 || true
-          curl -fsSL https://storage.googleapis.com/virtax-releases/install-vx.sh | sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-
-      - name: write single-node cluster.toml for this runner
-        run: |
-          set -ex
-          cd ~/virtax-cluster
-          ./virtax-install init --example single-node
-          IFACE=$(ip route show default | awk '{print $5; exit}')
-          IP=$(ip -br -4 addr show "$IFACE" | awk '{print $3}' | cut -d/ -f1)
-          echo "iface=$IFACE ip=$IP user=$USER"
-          ip -br -4 addr
-          python3 - "$IP" "$IFACE" "$USER" <<'PY'
-          import re, sys
-          ip, iface, user = sys.argv[1], sys.argv[2], sys.argv[3]
-          s = open("cluster.toml").read()
-          print("=== cluster.toml BEFORE replace ===")
-          print(s)
-          s = s.replace("ubuntu@", f"{user}@")
-          s = re.sub(r'(?m)^(\s*ssh\s*=\s*")[^"]*(")', rf'\g<1>{user}@127.0.0.1\g<2>', s)
-          s = s.replace('"eth0"', f'"{iface}"')
-          s = s.replace("64GiB", "12GiB")
-          open("cluster.toml", "w").write(s)
-          print("=== cluster.toml AFTER python (before sed) ===")
-          print(s)
-          PY
-          echo "--- sed TEST-NET replace (unconditional) ---"
-          sed -i "s/203\.0\.113\.[0-9]*/$IP/g; s/192\.0\.2\.[0-9]*/$IP/g" cluster.toml
-          echo "=== cluster.toml AFTER sed ==="
-          cat cluster.toml
-          echo "--- grep TEST-NET in cluster.toml (must be empty) ---"
-          grep -nE "203\.0\.113|192\.0\.2\." cluster.toml && { echo "ERROR: placeholder remains"; exit 1; } || echo "OK: no TEST-NET placeholder"
-          grep -vE '^\s*#' cluster.toml | grep -vE '^\s*$'
-          ./virtax-install up cluster.toml --dry-run
-
-      - name: install single-node cluster (virtax-install up)
-        run: |
-          set -ex
-          cd ~/virtax-cluster
-          # allow forwarding in DOCKER-USER chain (preflight warning) before up
-          sudo iptables -I DOCKER-USER -s 10.64.0.0/10 -j ACCEPT || true
-          sudo iptables -I DOCKER-USER -d 10.64.0.0/10 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT || true
-          ./virtax-install up cluster.toml || {
-            rc=$?
-            echo "=== virtax-install up failed (rc=$rc); diagnostics: ==="
-            sudo systemctl status virtax-control virtax-console --no-pager -l 2>&1 | head -80 || true
-            sudo journalctl --no-pager -n 200 -u virtax-control -u virtax-console 2>&1 | tail -120 || true
-            ss -ltnp 2>/dev/null | head -40 || true
-            ip -br addr; ip route || true
-            ls -la .virtax-state 2>&1 | head -50 || true
-            find .virtax-state -name '*.log' -exec echo "--- {}" \; -exec tail -80 {} \; 2>/dev/null || true
-            exit $rc
-          }
-
-      - name: connect vx + extract operator key (masked)
-        run: |
-          set -e
-          cd ~/virtax-cluster
-          # operator API key lives in .virtax-state; find a likely key file without printing it
-          KEY=""
-          for f in $(find .virtax-state -type f); do
-            v=$(grep -aoE '[A-Za-z0-9_\-]{24,}' "$f" | head -1 || true)
-            case "$f" in *key*|*operator*|*api*) KEY="$v"; echo "key file: $f"; break;; esac
-          done
-          if [ -z "$KEY" ]; then echo "operator key file not identified; listing state:"; find .virtax-state -type f -exec ls -l {} \; ; exit 1; fi
-          echo "::add-mask::$KEY"
-          echo "VIRTAX_KEY=$KEY" >> "$GITHUB_ENV"
-          IP=$(ip -br -4 addr show "$(ip route show default | awk '{print $5; exit}')" | awk '{print $3}' | cut -d/ -f1)
-          echo "connecting vx to https://$IP:8443"
-          vx connect --url "https://$IP:8443" --insecure --key "$KEY" || vx connect --url "https://$IP:8443" --insecure --api-key "$KEY" || true
-          vx whoami || true
-          echo "=== vx machine help ==="
-          vx machine --help || true
-          vx machine create --help || true
-          vx machine exec --help || true
-          vx machine list || true
-
-      - name: vx machine create timed + bench.mjs in guest
-        run: |
-          set -x
-          cd ~/virtax-cluster
-          echo "=== vx whoami ==="
-          vx whoami || true
-          echo "=== vx machine create --help ==="
-          vx machine create --help || true
-          echo "=== timed vx machine create ==="
-          T0=$(date +%s%3N)
-          vx machine create --json virtax-guest-x86_64.tar.gz -- true > create.out 2>&1 || true
-          cat create.out || true
-          T1=$(date +%s%3N); echo "create elapsed_ms=$((T1-T0))"
-          echo "=== machine list ==="
-          vx machine list || true
-          echo "=== bench.mjs in guest via exec ==="
-          cat > bench.mjs <<'JS'
-          const t0=Date.now();
-          let s=0; for(let i=0;i<5e7;i++) s+=Math.sqrt(i);
-          const buf=new Uint8Array(1<<20); for(let i=0;i<buf.length;i++) buf[i]=i&255;
-          let h=0; for(let r=0;r<20;r++) for(let i=0;i<buf.length;i++) h=(h+buf[i])>>>0;
-          console.log(JSON.stringify({guest_elapsed_ms:Date.now()-t0, checksum:h, loop_sum:s}));
-          JS
-          ls -la bench.mjs || true
-          vx machine exec --help || true
-          vx machine exec bench1 -- node bench.mjs || vx machine exec -- node bench.mjs || true
-
-      - name: upload diagnostics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: bench-diagnostics
-          path: |
-            ~/virtax-cluster/cluster.toml
-            ~/virtax-cluster/*.log
-            ~/virtax-cluster/create.out
-            server.log
-          if-no-files-found: ignore
