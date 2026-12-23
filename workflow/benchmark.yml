@@ -52,16 +52,28 @@ jobs:
           mkdir -p ~/virtax-cluster && cd ~/virtax-cluster
           curl -fsSL -o SHA256SUMS "$BASE/releases/$VERSION/SHA256SUMS"
           cat SHA256SUMS
-          ARCHIVE=$(awk '$2 ~ /virtax-install/ && $2 ~ /linux/ && $2 ~ /x86_64/ {print $2; exit}' SHA256SUMS)
-          echo "installer archive: $ARCHIVE"
-          test -n "$ARCHIVE"
-          curl -fsSL -O "$BASE/releases/$VERSION/$ARCHIVE"
-          grep " $ARCHIVE\$" SHA256SUMS | sha256sum -c -
-          tar -xzf "$ARCHIVE"
+          # virtax-install-linux-x86_64 is a bare binary, NOT a tarball
+          INSTALLER=$(awk '$2 ~ /^virtax-install/ && $2 ~ /linux/ && $2 ~ /x86_64/ && $2 !~ /\.tar\.gz$/ {print $2; exit}' SHA256SUMS)
+          echo "installer binary: $INSTALLER"
+          test -n "$INSTALLER"
+          curl -fsSL -O "$BASE/releases/$VERSION/$INSTALLER"
+          grep " $INSTALLER\$" SHA256SUMS | sha256sum -c -
+          cp "$INSTALLER" virtax-install
+          chmod +x virtax-install
           ls -la
-          chmod +x virtax-install || chmod +x ./*/virtax-install
           find . -name virtax-install -type f
-          curl -fsSL https://storage.googleapis.com/virtax-releases/install-vx.sh | sh
+          # vx-linux-x86_64.tar.gz IS a tarball
+          VX_ARCHIVE=$(awk '$2 ~ /^vx-/ && $2 ~ /linux/ && $2 ~ /x86_64/ && $2 ~ /\.tar\.gz$/ {print $2; exit}' SHA256SUMS)
+          echo "vx archive: $VX_ARCHIVE"
+          test -n "$VX_ARCHIVE"
+          curl -fsSL -O "$BASE/releases/$VERSION/$VX_ARCHIVE"
+          grep " $VX_ARCHIVE\$" SHA256SUMS | sha256sum -c -
+          mkdir -p vx-extract "$HOME/.local/bin"
+          tar -xzf "$VX_ARCHIVE" -C vx-extract
+          VX_BIN=$(find vx-extract -name vx -type f | head -1)
+          test -n "$VX_BIN"
+          cp "$VX_BIN" "$HOME/.local/bin/vx"
+          chmod +x "$HOME/.local/bin/vx"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: write single-node cluster.toml for this runner
