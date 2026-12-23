@@ -28,6 +28,8 @@ async function reconnect() {
   if (pool) pool.client = client; // TS private is a runtime property
   log("reconnected");
 }
+async function waitPhase(m,phase,ms=90000){ const t=Date.now(); while(Date.now()-t<ms){ try{ await Promise.race([client.machine.until(m,phase),sleep(10000).then(()=>{throw new Error("until-timeout")})]); log("phase",phase,"ok",Date.now()-t,"ms"); return true;}catch(e){ log("waitPhase",phase,String(e?.message||e)); await sleep(2000);} } throw new Error("phase "+phase+" timeout"); }
+async function execReady(m,cmd,tries=6){ return attempt("exec-ready",async()=>{ await waitPhase(m,"running",30000).catch(()=>{}); return client.machine.exec(m,cmd); },tries); }
 const retryable = (e) => /connection-lost|unavailable|broke before|ECONNRESET|EPIPE|socket/i.test(String(e?.message || e) + " " + (e?.failure?.code || ""));
 async function attempt(label, fn, tries = 3) {
   for (let i = 1; ; i++) {
@@ -73,12 +75,11 @@ try {
       await client.machine.until(m, "running");
       await client.machine.exec(m, ["sh", "-c", "echo warmed > /tmp/warm.txt"]);
       let s = Date.now();
-      await attempt("hibernate-solo", () => client.machine.hibernate(m, { wait: true }));
+      await attempt("hibernate-solo", async () => { await client.machine.hibernate(m, { wait: true }); await waitPhase(m,"hibernated"); });
       out.hibernateMs = Date.now() - s;
       s = Date.now();
-      await attempt("wake-solo", () => client.machine.wake(m, { wait: true }));
-      await client.machine.until(m, "running");
-      const after = await client.machine.exec(m, ["cat", "/tmp/warm.txt"]);
+      await attempt("wake-solo", async () => { await client.machine.wake(m, { wait: true }); await waitPhase(m,"running"); });
+      const after = await execReady(m, ["cat", "/tmp/warm.txt"]);
       out.wakeMs = Date.now() - s;
       out.wakeStateOk = new TextDecoder().decode(after.output).includes("warmed");
       log("hibernate-solo", out.hibernateMs, "ms; wake", out.wakeMs, "ms; state ok", out.wakeStateOk);
@@ -128,14 +129,14 @@ try {
     try {
       const first = { id: results[0].machineId };
       let s = Date.now();
-      await attempt("hibernate", () => pool.hibernate(first));
+      await attempt("hibernate", async () => { await pool.hibernate(first); await waitPhase(first,"hibernated"); });
       out.hibernateMs = Date.now() - s;
       s = Date.now();
       await attempt("wake", async () => {
         await client.machine.wake(first);
-        await client.machine.until(first, "running");
+        await waitPhase(first,"running");
       });
-      const after = await attempt("wake-exec", () => client.machine.exec(first, ["cat", "/tmp/warm.txt"]));
+      const after = await execReady(first, ["cat", "/tmp/warm.txt"]);
       out.wakeMs = Date.now() - s;
       out.wakeStateOk = new TextDecoder().decode(after.output).includes("warmed");
       log("hibernate", out.hibernateMs, "ms; wake", out.wakeMs, "ms; state ok", out.wakeStateOk);

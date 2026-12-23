@@ -65,7 +65,7 @@ export class Forkpool {
     this.template = await this.client.machine.create({ name: `forkpool-template-${stamp}`, from: image });
     console.log("warm step: until running", this.template.id);
     await this.client.machine.until(this.template, "running");
-    for (const cmd of warmup) { console.log("warm step: exec", cmd.join(" ")); await this.client.machine.exec(this.template, cmd); }
+    for (const cmd of warmup) { console.log("warm step: exec", cmd.join(" ")); let last; for(let i=0;i<6;i++){ try{ await this.client.machine.until(this.template,"running"); await this.client.machine.exec(this.template, cmd); last=null; break; }catch(e){ last=e; console.log("warm exec retry",i,String((e as Error)?.message||e)); await new Promise(r=>setTimeout(r,3000)); } } if(last) throw last; }
     // Capture a point: memory + frozen disks. Source keeps running.
     console.log("warm step: capture wait");
     this.point = await this.client.machine.capture(this.template, { name: `forkpool-ready-${stamp}` }, { wait: true });
