@@ -1,4 +1,4 @@
-# benchmark-v7 2026-12-23: vx commands probe + no TEST-NET replace
+# benchmark-v8 2026-12-23: vx machine create timed + bench.mjs in guest
 name: benchmark
 on:
   push:
@@ -141,32 +141,36 @@ jobs:
           echo "connecting vx to https://$IP:8443"
           vx connect --url "https://$IP:8443" --insecure --key "$KEY" || vx connect --url "https://$IP:8443" --insecure --api-key "$KEY" || true
           vx whoami || true
-          echo "=== vx commands probe ==="
-          vx --help || true
-          vx --version || true
-          vx help || true
-          vx list || true
-          vx status || true
+          echo "=== vx machine help ==="
+          vx machine --help || true
+          vx machine create --help || true
+          vx machine exec --help || true
           vx machine list || true
-          vx instance list || true
-          vx vm list || true
-          vx machines || true
-          vx instances || true
 
-      - name: real KVM benchmark (vm create + boot + ping)
+      - name: vx machine create timed + bench.mjs in guest
         run: |
           set -x
           cd ~/virtax-cluster
-          vx --help || true
+          echo "=== vx machine create --help ==="
+          vx machine create --help || true
+          echo "=== timed vx machine create ==="
+          T0=$(date +%s%3N)
+          vx machine create --json virtax-guest-x86_64.tar.gz -- true > create.out 2>&1 || true
+          cat create.out || true
+          T1=$(date +%s%3N); echo "create elapsed_ms=$((T1-T0))"
+          echo "=== machine list ==="
           vx machine list || true
-          vx instance list || true
-          vx vm list || true
-          vx machines || true
-          vx instances || true
-          vx vm create --help | head -60 || true
-          vx machine create --help | head -60 || true
-          vx instance create --help | head -60 || true
-          vx create --help | head -60 || true
+          echo "=== bench.mjs in guest via exec ==="
+          cat > bench.mjs <<'JS'
+          const t0=Date.now();
+          let s=0; for(let i=0;i<5e7;i++) s+=Math.sqrt(i);
+          const buf=new Uint8Array(1<<20); for(let i=0;i<buf.length;i++) buf[i]=i&255;
+          let h=0; for(let r=0;r<20;r++) for(let i=0;i<buf.length;i++) h=(h+buf[i])>>>0;
+          console.log(JSON.stringify({guest_elapsed_ms:Date.now()-t0, checksum:h, loop_sum:s}));
+          JS
+          ls -la bench.mjs || true
+          vx machine exec --help || true
+          vx machine exec bench1 -- node bench.mjs || vx machine exec -- node bench.mjs || true
 
       - name: upload diagnostics
         if: always()
@@ -176,5 +180,6 @@ jobs:
           path: |
             ~/virtax-cluster/cluster.toml
             ~/virtax-cluster/*.log
+            ~/virtax-cluster/create.out
             server.log
           if-no-files-found: ignore
