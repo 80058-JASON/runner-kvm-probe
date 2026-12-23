@@ -130,13 +130,20 @@ set -e
 echo "===== STEP: connect vx + extract operator key (masked) ====="
 set -e
 cd ~/virtax-cluster
-# operator API key lives in .virtax-state; find a likely key file without printing it
+echo "--- .virtax-state files (names+sizes only) ---"
+find .virtax-state -type f -exec ls -l {} \; | sort -k9
+# operator API key: docs say ./.virtax-state/api-key (NOT node-key/ca-key/kek)
 KEY=""
-for f in $(find .virtax-state -type f); do
-  v=$(grep -aoE '[A-Za-z0-9_\-]{24,}' "$f" | head -1 || true)
-  case "$f" in *key*|*operator*|*api*) KEY="$v"; echo "key file: $f"; break;; esac
+for f in .virtax-state/api-key .virtax-state/operator-key .virtax-state/operator-api-key; do
+  if [ -f "$f" ]; then KEY=$(tr -d '[:space:]' < "$f"); echo "key file: $f"; break; fi
 done
-if [ -z "$KEY" ]; then echo "operator key file not identified; listing state:"; find .virtax-state -type f -exec ls -l {} \;; exit 1; fi
+if [ -z "$KEY" ]; then
+  for f in $(find .virtax-state -type f | sort); do
+    case "$f" in *node-key*|*ca-key*|*ca.pem*|*kek*) continue;; esac
+    case "$f" in *api*key*|*operator*) KEY=$(tr -d '[:space:]' < "$f"); echo "key file (fallback): $f"; break;; esac
+  done
+fi
+if [ -z "$KEY" ]; then echo "operator key file not found in .virtax-state"; exit 1; fi
 echo "::add-mask::$KEY"
 echo "VIRTAX_API_KEY=$KEY" >> "${GITHUB_ENV:-/dev/null}"
 IP=$(ip -br -4 addr show "$(ip route show default | awk '{print $5; exit}')" | awk '{print $3}' | cut -d/ -f1)
