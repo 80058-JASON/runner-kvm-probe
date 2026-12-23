@@ -1,4 +1,4 @@
-# benchmark-v5 2026-12-23: TEST-NET replace + cat cluster.toml verify
+# benchmark-v6 2026-12-23: replace ALL TEST-NET (192.0.2.x + 203.0.113.x) + verify
 name: benchmark
 on:
   push:
@@ -88,10 +88,15 @@ jobs:
           s = open("cluster.toml").read()
           print("=== cluster.toml BEFORE replace ===")
           print(s)
-          # TEST-NET placeholders from the example (203.0.113.0/24 etc.) must all go
+          # replace ALL TEST-NET placeholders: 203.0.113.0/24 and 192.0.2.0/24
           s = s.replace("203.0.113.10", ip)
           s = s.replace("203.0.113.11", ip)
           s = s.replace("203.0.113.12", ip)
+          s = s.replace("192.0.2.10", ip)
+          s = s.replace("192.0.2.11", ip)
+          s = s.replace("192.0.2.12", ip)
+          s = s.replace("203.0.113.0/24", ip + "/24")
+          s = s.replace("192.0.2.0/24", ip + "/24")
           s = s.replace("ubuntu@", f"{user}@")
           # ssh target: this runner itself
           s = re.sub(r'(?m)^(\s*ssh\s*=\s*")[^"]*(")', rf'\g<1>{user}@127.0.0.1\g<2>', s)
@@ -100,11 +105,12 @@ jobs:
           open("cluster.toml", "w").write(s)
           print("=== cluster.toml AFTER replace ===")
           print(s)
-          if "203.0.113" in s:
-              print("ERROR: TEST-NET placeholder still present", file=sys.stderr); sys.exit(1)
+          for bad in ("203.0.113", "192.0.2."):
+              if bad in s:
+                  print(f"ERROR: TEST-NET placeholder {bad} still present", file=sys.stderr); sys.exit(1)
           PY
           echo "--- grep TEST-NET in cluster.toml (must be empty) ---"
-          grep -n "203.0.113" cluster.toml && { echo "ERROR: placeholder remains"; exit 1; } || echo "OK: no TEST-NET placeholder"
+          grep -nE "203\.0\.113|192\.0\.2\." cluster.toml && { echo "ERROR: placeholder remains"; exit 1; } || echo "OK: no TEST-NET placeholder"
           grep -vE '^\s*#' cluster.toml | grep -vE '^\s*$'
           ./virtax-install up cluster.toml --dry-run
 
