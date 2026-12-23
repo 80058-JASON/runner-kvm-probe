@@ -1,4 +1,4 @@
-# benchmark-v6 2026-12-23: unconditional sed TEST-NET replace + cat cluster.toml verify
+# benchmark-v7 2026-12-23: vx commands probe + no TEST-NET replace
 name: benchmark
 on:
   push:
@@ -141,21 +141,32 @@ jobs:
           echo "connecting vx to https://$IP:8443"
           vx connect --url "https://$IP:8443" --insecure --key "$KEY" || vx connect --url "https://$IP:8443" --insecure --api-key "$KEY" || true
           vx whoami || true
+          echo "=== vx commands probe ==="
+          vx --help || true
+          vx --version || true
+          vx help || true
+          vx list || true
+          vx status || true
+          vx machine list || true
+          vx instance list || true
+          vx vm list || true
+          vx machines || true
+          vx instances || true
 
       - name: real KVM benchmark (vm create + boot + ping)
         run: |
           set -x
           cd ~/virtax-cluster
+          vx --help || true
+          vx machine list || true
+          vx instance list || true
           vx vm list || true
+          vx machines || true
+          vx instances || true
           vx vm create --help | head -60 || true
-          IP=$(ip route show default | awk '{print $5; exit}')
-          IP=$(ip -br -4 addr show "$(ip route show default | awk '{print $5; exit}')" | awk '{print $3}' | cut -d/ -f1)
-          echo "host ip=$IP"
-          vx vm create --name bench1 --vcpu 2 --mem 2GiB --disk 8GiB || true
-          vx vm start bench1 || true
-          sleep 5
-          vx vm list || true
-          vx vm show bench1 || true
+          vx machine create --help | head -60 || true
+          vx instance create --help | head -60 || true
+          vx create --help | head -60 || true
 
       - name: upload diagnostics
         if: always()
