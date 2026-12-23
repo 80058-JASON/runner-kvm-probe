@@ -101,11 +101,32 @@ jobs:
           grep -vE '^\s*#' cluster.toml | grep -vE '^\s*$'
           "$BIN" up cluster.toml --dry-run
 
+      - name: allow forwarding (preflight FORWARD DROP warning)
+        run: |
+          set -x
+          sudo iptables -L FORWARD -n --line-numbers || true
+          sudo iptables -L DOCKER-USER -n --line-numbers 2>/dev/null || sudo iptables -N DOCKER-USER || true
+          sudo iptables -I DOCKER-USER -j ACCEPT
+          sudo sysctl -w net.ipv4.ip_forward=1 || true
+          sudo iptables -L DOCKER-USER -n --line-numbers || true
+
       - name: install virtax on this runner (one server)
         run: |
           cd ~/virtax-cluster
           BIN=$(find . -name virtax-install -type f | head -1)
-          "$BIN" up cluster.toml 2>&1 | tee up.log
+          set -o pipefail
+          if ! "$BIN" up cluster.toml 2>&1 | tee up.log; then
+            echo "=== install failed, diagnostics ==="
+            sudo systemctl status virtax-control virtax-console --no-pager -l || true
+            sudo journalctl -u virtax-control -n 100 --no-pager || true
+            sudo journalctl -u virtax-console -n 100 --no-pager || true
+            ss -tlnp || sudo ss -tlnp || true
+            ip addr || true
+            ip route || true
+            sudo iptables -L FORWARD -n -v --line-numbers || true
+            sudo iptables -L DOCKER-USER -n -v --line-numbers || true
+            exit 1
+          fi
           echo "--- state files (names only) ---"
           find .virtax-state -type f | head -50
 
