@@ -1,0 +1,15 @@
+name: probe
+on: [push, workflow_dispatch]
+jobs:
+  probe:
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, ubuntu-26.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: |
+          uname -r
+          ls -l /dev/kvm || echo NO_KVM
+          grep -oE 'vmx|svm' /proc/cpuinfo | sort -u
+          nproc
+          free -h
