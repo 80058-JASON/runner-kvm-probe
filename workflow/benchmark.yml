@@ -1,4 +1,4 @@
-# benchmark-v5 2026-12-23: TEST-NET replace + cat cluster.toml verify
+# benchmark-v6 2026-12-23: unconditional sed TEST-NET replace + cat cluster.toml verify
 name: benchmark
 on:
   push:
@@ -100,6 +100,8 @@ jobs:
           s = s.replace("64GiB", "12GiB")
           open("cluster.toml", "w").write(s)
           PY
+          RUNNER_IP="$IP"
+          sed -i "s/192\.0\.2\.[0-9]*/$RUNNER_IP/g; s/198\.51\.100\.[0-9]*/$RUNNER_IP/g; s/203\.0\.113\.[0-9]*/$RUNNER_IP/g" cluster.toml
           if grep -nE '192\.0\.2\.|198\.51\.100\.|203\.0\.113\.' cluster.toml; then echo 'TEST-NET placeholder left in cluster.toml'; exit 1; fi
           echo '=== cluster.toml (full, no secrets) ==='
           cat cluster.toml
