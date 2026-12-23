@@ -1,3 +1,4 @@
+# benchmark-v5 2026-12-23: TEST-NET replace + cat cluster.toml verify
 name: benchmark
 on:
   push:
@@ -100,7 +101,9 @@ jobs:
           open("cluster.toml", "w").write(s)
           PY
           if grep -nE '192\.0\.2\.|198\.51\.100\.|203\.0\.113\.' cluster.toml; then echo 'TEST-NET placeholder left in cluster.toml'; exit 1; fi
-          grep -vE '^\s*#' cluster.toml | grep -vE '^\s*$'
+          echo '=== cluster.toml (full, no secrets) ==='
+          cat cluster.toml
+          echo '=== end cluster.toml ==='
           "$BIN" up cluster.toml --dry-run
 
       - name: allow forwarding (preflight FORWARD DROP warning)
