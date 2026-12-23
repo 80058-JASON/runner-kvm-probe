@@ -100,7 +100,16 @@ jobs:
         run: |
           set -ex
           cd ~/virtax-cluster
-          ./virtax-install up cluster.toml
+          ./virtax-install up cluster.toml || {
+            rc=$?
+            echo "=== virtax-install up failed (rc=$rc); diagnostics: ==="
+            sudo journalctl --no-pager -n 200 -u virtax-control -u virtax-console 2>&1 | tail -120 || true
+            ss -ltnp 2>/dev/null | head -40 || true
+            ip -br addr; ip route || true
+            ls -la .virtax-state 2>&1 | head -50 || true
+            find .virtax-state -name '*.log' -exec echo "--- {}" \; -exec tail -80 {} \; 2>/dev/null || true
+            exit $rc
+          }
 
       - name: connect vx + extract operator key (masked)
         run: |
@@ -115,7 +124,9 @@ jobs:
           if [ -z "$KEY" ]; then echo "operator key file not identified; listing state:"; find .virtax-state -type f -exec ls -l {} \; ; exit 1; fi
           echo "::add-mask::$KEY"
           echo "VIRTAX_KEY=$KEY" >> "$GITHUB_ENV"
-          vx connect --url https://127.0.0.1:8443 --insecure --key "$KEY" || vx connect --url https://127.0.0.1:8443 --insecure --api-key "$KEY" || true
+          IP=$(ip -br -4 addr show "$(ip route show default | awk '{print $5; exit}')" | awk '{print $3}' | cut -d/ -f1)
+          echo "connecting vx to https://$IP:8443"
+          vx connect --url "https://$IP:8443" --insecure --key "$KEY" || vx connect --url "https://$IP:8443" --insecure --api-key "$KEY" || true
           vx whoami || true
 
       - name: real KVM benchmark (vm create + boot + ping)
