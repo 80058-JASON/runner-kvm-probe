@@ -11,7 +11,9 @@ const fake = await control({
   }),
 });
 try {
-  const client = await connect();
+  // Fake control intercepts every client in-process, but connect() still
+  // requires an endpoint (or VIRTAX_API); any address reaches the fake.
+  const client = await connect({ endpoint: "127.0.0.1" });
   const pool = new Forkpool(client);
   const templateId = await pool.warm("docker.io/library/busybox:1.37", [["echo", "warm"]]);
   console.log("template:", templateId);
