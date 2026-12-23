@@ -1,4 +1,4 @@
-# benchmark-v7 2026-12-23: vx help discovery + real vx machine create timed (no vx vm)
+# benchmark-v8 2026-12-23: real vx machine create timed + bench.mjs bench.json artifact
 name: benchmark
 on:
   push:
@@ -178,7 +178,8 @@ jobs:
           M=$(vx machine create "$BOOT" --name bench1 --cpus 2 --memory 2G --wait --json -- sleep 3600 | tee /tmp/m.json | jq -r '.id // .arrived.id // empty')
           echo "machine=$M create+wait_ms=$(( $(date +%s%3N) - T1 ))"
           vx machine list || vx machine list --json
-          vx machine exec "$M" -- sh -c 'echo VX-EXEC-OK; hostname; uname -a; ping -c1 -W2 127.0.0.1'
+          vx machine exec "$M" -- hostname
+          vx machine exec "$M" -- sh -c 'echo VX-EXEC-OK; uname -a; ping -c1 -W2 127.0.0.1'
           echo "exec rc=$? total_ms=$(( $(date +%s%3N) - T0 ))"
           vx machine stop "$M" --wait; vx machine remove "$M" --disks boot
           true
