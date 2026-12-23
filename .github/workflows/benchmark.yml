@@ -103,6 +103,7 @@ jobs:
           ./virtax-install up cluster.toml || {
             rc=$?
             echo "=== virtax-install up failed (rc=$rc); diagnostics: ==="
+            sudo systemctl status virtax-control virtax-console --no-pager -l 2>&1 | head -80 || true
             sudo journalctl --no-pager -n 200 -u virtax-control -u virtax-console 2>&1 | tail -120 || true
             ss -ltnp 2>/dev/null | head -40 || true
             ip -br addr; ip route || true
