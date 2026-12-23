@@ -4,16 +4,19 @@
 // Resilient: per-stage retry + reconnect on connection-lost, single
 // failures recorded and skipped, bench.json written incrementally so a
 // late failure never loses earlier numbers.
-import { writeFileSync } from "node:fs";
+import { writeFileSync, readFileSync } from "node:fs";
+import { freemem, totalmem } from "node:os";
 import { connect } from "virtax";
 import { Forkpool } from "../src/forkpool.ts";
 
 const IMAGE = process.env.BENCH_IMAGE || "docker.io/library/busybox:1.37";
-const N = Number(process.env.BENCH_FORKS || 10);
+const N = Number(process.env.BENCH_FORKS || 5);
 const t0 = Date.now();
 const log = (...a) => console.log(`[+${((Date.now() - t0) / 1000).toFixed(1)}s]`, ...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const out = { image: IMAGE, forks: N, started: new Date().toISOString(), errors: [] };
+const out = { image: IMAGE, forks: N, started: new Date().toISOString(), errors: [], mem: [] };
+function mem(label){ let avail=null; try{ const m=readFileSync("/proc/meminfo","utf8").match(/MemAvailable:\s+(\d+) kB/); if(m) avail=Math.round(Number(m[1])/1024);}catch{} const r={label,freeMB:Math.round(freemem()/1048576),availMB:avail,totalMB:Math.round(totalmem()/1048576)}; out.mem.push(r); log("mem",JSON.stringify(r)); save(); }
+async function cleanup(m,label){ if(!m) return; try{await client.machine.stop(m,{force:true,wait:true});}catch(e){log("stop err",label,String(e?.message||e));} try{await client.machine.remove(m,{disks:"boot"}); log("cleaned",label);}catch(e){log("remove err",label,String(e?.message||e));} await sleep(3000); mem("after-clean-"+label); }
 const save = () => { try { writeFileSync("bench.json", JSON.stringify(out, null, 1)); } catch {} };
 
 let client = await connect();
@@ -47,18 +50,19 @@ try {
       const ms = await attempt(`cold-${i}`, async (tryNo) => {
         const s = Date.now();
         const image = await client.image.oci(IMAGE);
-        const m = await client.machine.create({ name: `bench-cold-${i}-${tryNo}`, from: image });
-        await client.machine.until(m, "running");
-        const ran = await client.machine.exec(m, ["echo", `cold-${i}`]);
-        const elapsed = Date.now() - s;
-        log("cold", i, elapsed, "ms", new TextDecoder().decode(ran.output).trim());
-        await client.machine.stop(m, { force: true, wait: true }).catch(() => {});
-        await client.machine.remove(m, { disks: "boot" }).catch(() => {});
-        return elapsed;
+        let m=null;
+        try{
+          m = await client.machine.create({ name: `bench-cold-${i}-${tryNo}`, from: image });
+          await client.machine.until(m, "running");
+          const ran = await client.machine.exec(m, ["echo", `cold-${i}`]);
+          const elapsed = Date.now() - s;
+          log("cold", i, elapsed, "ms", new TextDecoder().decode(ran.output).trim());
+          return elapsed;
+        } finally { await cleanup(m,`cold-${i}-${tryNo}`); }
       });
       out.coldMs.push(ms);
     } catch { log("cold", i, "gave up, continuing"); }
-    save();
+    save(); mem(`after-cold-${i}`); await sleep(5000);
   }
 
   // Warm template once, capture point.
@@ -70,8 +74,8 @@ try {
       pool.warm(IMAGE, [["sh", "-c", "echo warmed > /tmp/warm.txt; sleep 0.1"]]));
     out.warmMs = Date.now() - s;
     log("template", templateId, "warm+capture", out.warmMs, "ms");
-  } catch { log("warm gave up"); }
-  save();
+  } catch { log("warm gave up"); await cleanup(pool.template,"warm-failed"); }
+  save(); mem("after-warm"); await sleep(5000);
 
   // Fork N in parallel; per-fork allSettled so one failure keeps the rest.
   let results = [];
@@ -79,7 +83,7 @@ try {
     const s = Date.now();
     const settled = await Promise.allSettled(
       Array.from({ length: N }, (_, i) =>
-        attempt(`fork-${i}`, async () => {
+        attempt(`fork-${i}`, async () => { await sleep(i*2000); mem(`fork-${i}-start`);
           const machine = await pool.fork(`fork-t${i}`);
           pool.meter.start(machine.id);
           const ran = await client.machine.exec(machine, ["sh", "-c", `cat /tmp/warm.txt; echo fork-${i}; hostname`]);
