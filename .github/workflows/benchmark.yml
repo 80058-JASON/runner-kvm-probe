@@ -1,4 +1,4 @@
-# benchmark-v6 2026-12-23: replace ALL TEST-NET (192.0.2.x + 203.0.113.x) + verify
+# benchmark-v6 2026-12-23: unconditional sed TEST-NET replace + cat cluster.toml verify
 name: benchmark
 on:
   push:
@@ -88,27 +88,18 @@ jobs:
           s = open("cluster.toml").read()
           print("=== cluster.toml BEFORE replace ===")
           print(s)
-          # replace ALL TEST-NET placeholders: 203.0.113.0/24 and 192.0.2.0/24
-          s = s.replace("203.0.113.10", ip)
-          s = s.replace("203.0.113.11", ip)
-          s = s.replace("203.0.113.12", ip)
-          s = s.replace("192.0.2.10", ip)
-          s = s.replace("192.0.2.11", ip)
-          s = s.replace("192.0.2.12", ip)
-          s = s.replace("203.0.113.0/24", ip + "/24")
-          s = s.replace("192.0.2.0/24", ip + "/24")
           s = s.replace("ubuntu@", f"{user}@")
-          # ssh target: this runner itself
           s = re.sub(r'(?m)^(\s*ssh\s*=\s*")[^"]*(")', rf'\g<1>{user}@127.0.0.1\g<2>', s)
           s = s.replace('"eth0"', f'"{iface}"')
           s = s.replace("64GiB", "12GiB")
           open("cluster.toml", "w").write(s)
-          print("=== cluster.toml AFTER replace ===")
+          print("=== cluster.toml AFTER python (before sed) ===")
           print(s)
-          for bad in ("203.0.113", "192.0.2."):
-              if bad in s:
-                  print(f"ERROR: TEST-NET placeholder {bad} still present", file=sys.stderr); sys.exit(1)
           PY
+          echo "--- sed TEST-NET replace (unconditional) ---"
+          sed -i "s/203\.0\.113\.[0-9]*/$IP/g; s/192\.0\.2\.[0-9]*/$IP/g" cluster.toml
+          echo "=== cluster.toml AFTER sed ==="
+          cat cluster.toml
           echo "--- grep TEST-NET in cluster.toml (must be empty) ---"
           grep -nE "203\.0\.113|192\.0\.2\." cluster.toml && { echo "ERROR: placeholder remains"; exit 1; } || echo "OK: no TEST-NET placeholder"
           grep -vE '^\s*#' cluster.toml | grep -vE '^\s*$'
