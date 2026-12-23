@@ -1,4 +1,4 @@
-# benchmark-v10-stub 2026-12-23
+# benchmark-v10-stub 2026-12-23: logic in bench/run.sh
 name: benchmark
 on:
   push:
@@ -13,21 +13,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-
-      - name: smoke test (fake control plane, no KVM)
-        run: |
-          npm ci --ignore-scripts || npm install --ignore-scripts
-          node --experimental-strip-types test/smoke.mjs
-
-      - name: probe host + open /dev/kvm
-        run: |
-          set -x
-          uname -a; echo "kernel: $(uname -r)"
-          grep -m1 -oE 'vmx|svm' /proc/cpuinfo || true
-          nproc; free -h; df -h /
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
-            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm || true
-          sudo chmod 666 /dev/kvm || true
-          ls -l /dev/kvm
+      - name: benchmark (bench/run.sh)
+        run: bash bench/run.sh
+      - name: upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-evidence
+          path: |
+            bench.json
+            bench.log
+          if-no-files-found: ignore
