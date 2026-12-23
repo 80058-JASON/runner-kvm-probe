@@ -1,4 +1,4 @@
-# benchmark-v6 2026-12-23: unconditional sed TEST-NET replace + cat cluster.toml verify
+# benchmark-v7 2026-12-23: vx help discovery + real vx machine create timed (no vx vm)
 name: benchmark
 on:
   push:
@@ -154,6 +154,34 @@ jobs:
           echo "VIRTAX_API=$IP" >> "$GITHUB_ENV"
           export VIRTAX_API="$IP" VIRTAX_API_KEY="$KEY"
           vx node list || vx node list --help
+
+      - name: vx help discovery (real command tree)
+        run: |
+          set +e
+          vx --help; vx help
+          for c in machine disk network point node key; do echo "=== vx $c --help ==="; vx "$c" --help; done
+          for c in "machine create" "machine exec" "machine wait" "machine stop" "machine remove" "disk from-image" "disk wait" "network create"; do echo "=== vx $c --help ==="; vx $c --help; done
+          true
+
+      - name: vx machine create timed (real KVM)
+        run: |
+          set +e
+          cd ~/virtax-cluster
+          which jq || sudo apt-get install -y -qq jq
+          T0=$(date +%s%3N)
+          NET=$(vx network create --name bench --json | tee /tmp/net.json | jq -r .id)
+          echo "network=$NET"
+          BOOT=$(vx disk from-image docker.io/library/busybox:1.37 --name bench-boot --json | tee /tmp/boot.json | jq -r .id)
+          echo "boot disk=$BOOT"
+          vx disk wait "$BOOT"; echo "disk wait rc=$? elapsed_ms=$(( $(date +%s%3N) - T0 ))"
+          T1=$(date +%s%3N)
+          M=$(vx machine create "$BOOT" --name bench1 --cpus 2 --memory 2G --wait --json -- sleep 3600 | tee /tmp/m.json | jq -r '.id // .arrived.id // empty')
+          echo "machine=$M create+wait_ms=$(( $(date +%s%3N) - T1 ))"
+          vx machine list || vx machine list --json
+          vx machine exec "$M" -- sh -c 'echo VX-EXEC-OK; hostname; uname -a; ping -c1 -W2 127.0.0.1'
+          echo "exec rc=$? total_ms=$(( $(date +%s%3N) - T0 ))"
+          vx machine stop "$M" --wait; vx machine remove "$M" --disks boot
+          true
 
       - name: real benchmark (cold vs fork-from-point)
         run: |
